@@ -1,0 +1,1084 @@
+{
+  "name": "HR agencies workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "LinkedIn Job Extraction",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Job Title",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Location",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "No.of.rows Required",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Experience level"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        64,
+        448
+      ],
+      "id": "08df6320-2db2-4d5c-9265-6668b6c95a58",
+      "name": "Form Trigger",
+      "webhookId": "<REDACTED_WEBHOOK_ID>"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/<REDACTED_ACTOR_ID>/run-sync-get-dataset-items?token=<APIFY_API_TOKEN>",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            },
+            {
+              "value": "=Bearer <APIFY_API_TOKEN>"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"job_title\": \"{{ $json['Job Title'] }}\",\n  \"jobs_entries\": {{ $json['No.of.rows Required'] | int }},\n  \"location\": \"{{ $json.Location }}\",\n  \"job_post_time\": \"r86400\",\n  \"start_jobs\": 0\n}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        288,
+        352
+      ],
+      "id": "c1666040-1c54-4603-a10a-f17b36f3d6af",
+      "name": "Scrapping from LinkdIn"
+    },
+    {
+      "parameters": {
+        "jsCode": "const inputData = items.map(item => item.json);\nconst cleanedData = inputData.map(job => {\n  return {\n    job_id: job.job_id || \"\",\n    time_posted: job.time_posted ||\"\",\n    job_url: job.job_url || \"\",\n    title: job.job_title || \"\",\n    company_name: job.company_name || \"\",\n    company_url: job.company_url || \"\",\n    location: job.location || \"\",\n    job_description: job.job_description ? job.job_description.trim() : \"\",\n    job_function: job.job_function || \"\",    \n    industries: job.industries || []      \n  };\n});\nreturn cleanedData.map(d => ({ json: d }));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        512,
+        352
+      ],
+      "id": "7a0d4133-7718-4f26-9f62-0f89556fcfea",
+      "name": "Cleaning Data"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Craft a search query for the tavily tool and use the company name to search the domain of the company.\n\ncompany name:{{ $json.company_name }}\njob url from linkedin:{{ $json.job_url }}\nindeed company name:{{ $json.employer.name }}\n\nOutput:\n- Company Name: [from LinkedIn]\n- Domain: [clean domain only]\n\n",
+        "hasOutputParser": true,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.1,
+      "position": [
+        1232,
+        448
+      ],
+      "id": "4c650fed-f720-47a0-bc4c-1a1eb887291d",
+      "name": "AI Agent",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4.1-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-4.1-mini"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        1168,
+        672
+      ],
+      "id": "abd38e4e-d428-4466-a49c-72be5ae4a21d",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "<REDACTED_CREDENTIAL_ID>", "name": "<REDACTED_CREDENTIAL_NAME>"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n\t\"company_name\": \"\",\n\t\"domain\": \"\"\n     \n}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        1424,
+        672
+      ],
+      "id": "3924af20-10f2-4186-aee3-6ab67f49f64a",
+      "name": "Structured Output Parser"
+    },
+    {
+      "parameters": {
+        "query": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Query', `search the web for the company domain using the company name. for example \" search the company domain for this company\"`, 'string') }}",
+        "options": {}
+      },
+      "type": "@tavily/n8n-nodes-tavily.tavilyTool",
+      "typeVersion": 1,
+      "position": [
+        1296,
+        672
+      ],
+      "id": "c2ebf0e4-b736-4790-96a0-1fd328b3914f",
+      "name": "Search in Tavily",
+      "credentials": {
+        "tavilyApi": {
+          "id": "<REDACTED_CREDENTIAL_ID>", "name": "<REDACTED_CREDENTIAL_NAME>"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apollo.io/api/v1/organizations/enrich",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "domain",
+              "value": "={{ $json.output.domain }}"
+            }
+          ]
+        },
+        "options": {
+          "redirect": {
+            "redirect": {}
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1632,
+        448
+      ],
+      "id": "873e4d93-c482-4846-a841-a71011973fe9",
+      "name": "Organization Enrichment",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "<REDACTED_CREDENTIAL_ID>", "name": "<REDACTED_CREDENTIAL_NAME>"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apollo.io/api/v1/mixed_people/search",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "accept",
+              "value": "application/json"
+            },
+            {
+              "name": "Cache-Control",
+              "value": "no-cache"
+            },
+            {
+              "name": "x-api-key",
+              "value": "<CLAY_API_KEY>"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"page\": 1,\n  \"per_page\": 10,\n  \"person_titles\": [\"hr\", \"hr manager\", \"hr director\", \"human resource\"],\n  \"person_seniorities\":[\"c_suite\", \"head\", \"director\"],\n  \"contact_email_status\": [\"verified\", \"likely to engage\"],\n  \"organization_ids\": [\"{{ $json.organization.id }}\"]\n}  \n  \n  \n  ",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1856,
+        448
+      ],
+      "id": "63bb1ef7-e7a1-4333-91fa-8fd6b7d00abb",
+      "name": "Find People"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.aimfox.com/api/v2/campaigns/eb5451dd-08e6-4d98-9611-29775d6c4386/audience",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer <HEYREACH_API_KEY>"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "profile_url",
+              "value": "={{ $('Creating a Database of Leads').item.json[\"Linkedin URL\"] }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4816,
+        64
+      ],
+      "id": "0d5ff22b-6668-459e-9736-d58fcabffa4e",
+      "name": "Add Profile Aimfox"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "2866600d-4251-44f1-bdd0-28218cd51493",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "completed",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4304,
+        288
+      ],
+      "id": "9553401b-9da0-4ad6-bf7d-720c1b36229e",
+      "name": "If1"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://emailverifier.reoon.com/api/v1/create-bulk-verification-task",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "emails",
+              "value": "={{ $json.emails }}"
+            },
+            {
+              "name": "key",
+              "value": "={{ $json.key }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3632,
+        288
+      ],
+      "id": "086f8a86-977b-4ba1-93ae-59414b60cc29",
+      "name": "Email verification"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apollo.io/api/v1/people/bulk_match",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "reveal_personal_emails",
+              "value": "true"
+            },
+            {
+              "name": "reveal_phone_number",
+              "value": "false"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Cache-Control",
+              "value": "no-cache"
+            },
+            {
+              "name": "accept",
+              "value": "application/json"
+            },
+            {
+              "name": "x-api-key",
+              "value": "<CLAY_API_KEY>"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { \"details\": $json.body.details } }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2960,
+        384
+      ],
+      "id": "bdace3bc-a7eb-4b8c-9dae-ce5f13539e41",
+      "name": "People Enrich"
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Function Node - Flatten People Data\n\n// Grab all input items\nconst items = $input.all();\n\n// Collect all people across items\nlet people = [];\nitems.forEach(item => {\n  if (Array.isArray(item.json.people)) {\n    people.push(...item.json.people);\n  }\n});\n\n// Map and flatten\nconst extractedContacts = people.map(person => ({\n  id: person.id || '',\n  first_name: person.first_name || '',\n  last_name: person.last_name || '',\n  name: person.name || '',\n  email: person.email || '',\n  email_status: person.email_status || '',\n  linkedin_url: person.linkedin_url || '',\n  title: person.title || '',\n  seniority: person.seniority || '',\n  city: person.city || '',\n  state: person.state || '',\n  country: person.country || '',\n  formatted_address: person.formatted_address || '',\n  time_zone: person.time_zone || '',\n  organization_id: person.organization_id || '',\n  organization_name: person.organization?.name || '',\n  organization_website: person.organization?.website_url || '',\n  organization_phone: person.organization?.phone || '',\n  organization_linkedin: person.organization?.linkedin_url || '',\n  organization_domain: person.organization?.primary_domain || '',\n  organization_founded_year: person.organization?.founded_year || '',\n  departments: (person.departments || []).join('; '),\n  subdepartments: (person.subdepartments || []).join('; '),\n  functions: (person.functions || []).join('; '),\n  email_domain_catchall: person.email_domain_catchall || false,\n  current_company: person.employment_history?.[0]?.organization_name || ''\n}));\n\n// Return one item per person\nreturn extractedContacts.map(contact => ({ json: contact }));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2288,
+        448
+      ],
+      "id": "5b3114f3-850f-4a95-a3db-cef0fe7aaa3c",
+      "name": "Prepare Data for Bulk Enrichment"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get all the incoming items (the list of people).\nconst items = $input.all();\n\n// Transform each person object into the required format.\nconst formattedDetails = items.map(item => {\n  const person = item.json;\n  return {\n    first_name: person.first_name,\n    last_name: person.last_name,\n    linkedin_url: person.linkedin_url,\n    organization_domain: person.organization_domain,\n    title: person.title,\n    id: person.id\n  };\n});\n\n// Helper function to split array into chunks of size n\nfunction chunkArray(array, size) {\n  const result = [];\n  for (let i = 0; i < array.length; i += size) {\n    result.push(array.slice(i, i + size));\n  }\n  return result;\n}\n\n// Split into groups of 10\nconst chunks = chunkArray(formattedDetails, 10);\n\n// Return each chunk as a separate item\nreturn chunks.map(chunk => ({\n  json: {\n    body: {\n      details: chunk\n    }\n  }\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2512,
+        448
+      ],
+      "id": "b6b66c5a-8ddc-40f9-8a34-f3392b1a70c5",
+      "name": "Extract Required Info"
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Code Node - Extract Contact Data from Apollo Bulk Enrichment Response\n\nconst items = $input.all();\nconst extractedContacts = [];\n\nfor (const item of items) {\n  const data = item.json;\n  \n  // Check if matches array exists\n  const matches = data.matches || [];\n  \n  matches.forEach(person => {\n    extractedContacts.push({\n      json: {\n        // Basic identification\n        id: person.id || '',\n        first_name: person.first_name || '',\n        last_name: person.last_name || '',\n        name: person.name || '',\n        \n        // Contact information\n        email: person.email || '',\n        email_status: person.email_status || '',\n        phone: person.organization?.phone || person.organization?.primary_phone?.number || '',\n        linkedin_url: person.linkedin_url || '',\n        \n        // Professional information\n        title: person.title || '',\n        position: person.title || '', // Same as title\n        headline: person.headline || '',\n        seniority: person.seniority || '',\n        \n        // Company/Organization information\n        company_name: person.organization?.name || '',\n        organization_id: person.organization_id || '',\n        organization_website: person.organization?.website_url || '',\n        organization_phone: person.organization?.phone || '',\n        organization_domain: person.organization?.primary_domain || '',\n        organization_industry: person.organization?.industry || '',\n        organization_employees: person.organization?.estimated_num_employees || '',\n        organization_revenue: person.organization?.organization_revenue_printed || '',\n        \n        // Location information\n        city: person.city || '',\n        state: person.state || '',\n        country: person.country || '',\n        formatted_address: person.formatted_address || '',\n        \n        // Additional useful fields\n        photo_url: person.photo_url || '',\n        personal_emails: (person.personal_emails || []).join('; '),\n        departments: (person.departments || []).join('; '),\n        subdepartments: (person.subdepartments || []).join('; '),\n        functions: (person.functions || []).join('; '),\n        \n        // Current employment\n        current_company: person.employment_history?.[0]?.organization_name || '',\n        current_title: person.employment_history?.[0]?.title || '',\n        current_start_date: person.employment_history?.[0]?.start_date || '',\n      }\n    });\n  });\n}\n\nreturn extractedContacts;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3184,
+        384
+      ],
+      "id": "01720a70-2152-43ec-8099-a9589d06dec0",
+      "name": "Data Cleaning"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepare data for Reoon Bulk Verification\nconst items = $input.all();\n\n// Collect all emails into an array\nconst emails = items\n  .map(item => item.json.email)\n  .filter(email => email && email !== '' && email !== '<REDACTED_EMAIL>');\n\n// Return single item with the array\nreturn [{\n  json: {\n    name: `k ${new Date().toISOString()}`,\n    emails: emails,  // This is an array\n    key: \"<REOON_API_KEY>\"  // Replace with your actual API key\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3408,
+        288
+      ],
+      "id": "690fdd82-f5a1-4b5a-a756-4e39de13a171",
+      "name": "Email Verification Data"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/<REDACTED_ACTOR_ID>/run-sync-get-dataset-items?token=<APIFY_API_TOKEN>",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            },
+            {
+              "value": "Bearer <APIFY_API_TOKEN>"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"title\": \"{{ $json['Job Title'] }}\",\n  \"limit\": {{ $json['No.of.rows Required'] | int }},\n  \"location\": \"{{ $json.Location }}\",\n  \"start_jobs\": 0\n}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        512,
+        544
+      ],
+      "id": "c768b4be-d643-47db-a8b5-35fcb1726e57",
+      "name": "Indeed Job Search"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        4080,
+        288
+      ],
+      "id": "177a0ead-cdcf-450e-904d-43803345f6f9",
+      "name": "Lead Scoring",
+      "webhookId": "<REDACTED_WEBHOOK_ID>"
+    },
+    {
+      "parameters": {
+        "content": "Scrapping Job Postings from LinkedIn and Indeed using Apify.",
+        "height": 80,
+        "width": 256
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        400,
+        160
+      ],
+      "typeVersion": 1,
+      "id": "839ecf17-1cd7-42c3-8cb2-9f32cdfa3fd5",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "Searching Domains of the companies that have posted the jobs, using tavily web search for it.",
+        "height": 96,
+        "width": 256,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        992,
+        192
+      ],
+      "typeVersion": 1,
+      "id": "6fd80168-50ad-4000-9bcc-50ba93771b6b",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "Using Apollo for Organization enrichment and then using the organization ID for searching people and enriching their email and Linkedin url.",
+        "height": 96,
+        "width": 352,
+        "color": 2
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1776,
+        224
+      ],
+      "typeVersion": 1,
+      "id": "8c3b4be9-ec63-4308-a8c7-006336384dda",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "Doing Email verification and lead scoring before adding Leads to the campaign.",
+        "height": 80,
+        "width": 592
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        2864,
+        80
+      ],
+      "typeVersion": 1,
+      "id": "897b1c03-b703-4ed6-81cd-6c8c64e6edac",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {
+        "url": "=https://emailverifier.reoon.com/api/v1/get-result-bulk-verification-task/?key=<REOON_API_KEY>&task_id={{ $json.task_id }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3856,
+        288
+      ],
+      "id": "215a08bd-c78b-4175-8b90-bc6c190a5c9c",
+      "name": "Verification Results"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1Z5q8nfXI0pLSAJTrxifuGy-ZYMz7BGS0qawzRe8XosU",
+          "mode": "list",
+          "cachedResultName": "Linkedin Leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/<REDACTED_SHEET_ID>/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/<REDACTED_SHEET_ID>/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Full Name": "<REDACTED_NAME>",
+            "Email": "={{ $json.email }}",
+            "Email Status": "={{ $json.email_status }}",
+            "Company Name": "={{ $json.company_name }}",
+            "Job Title": "={{ $json.title }}",
+            "Linkedin Url": "={{ $json.linkedin_url }}"
+          },
+          "matchingColumns": [
+            "Full Name"
+          ],
+          "schema": [
+            {
+              "id": "Full Name",
+              "displayName": "Full Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Company Name",
+              "displayName": "Company Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Job Title",
+              "displayName": "Job Title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Email Status",
+              "displayName": "Email Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Linkedin Url",
+              "displayName": "Linkedin Url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Role hiring",
+              "displayName": "Role hiring",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        4528,
+        480
+      ],
+      "id": "23b7d54c-147c-4b23-b901-2f47162c57e9",
+      "name": "Creating a Database of Leads",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "<REDACTED_CREDENTIAL_ID>", "name": "<REDACTED_CREDENTIAL_NAME>"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "Add Leads to the Linkedin and Email campaign using the tools Aimfox and Instantly.",
+        "height": 96,
+        "width": 224
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        4112,
+        -48
+      ],
+      "typeVersion": 1,
+      "id": "ba8e774e-9989-467c-8aa3-06ea6f181b5a",
+      "name": "Sticky Note4"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        736,
+        448
+      ],
+      "id": "0be7e095-380b-40d8-9483-2b8e997a5248",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        4304,
+        496
+      ],
+      "id": "03e99f57-e7fc-45be-835f-0bb7981653e4",
+      "name": "Remove Duplicates"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.instantly.ai/api/v2/leads",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer <INSTANTLY_API_KEY_BASE64>"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "Email",
+              "value": "={{ $json.Email }}"
+            },
+            {
+              "name": "Full Name",
+              "value": "={{ $json[\"Full Name\"] }}"
+            },
+            {
+              "name": "Linkedin ",
+              "value": "={{ $json[\"Linkedin Url\"] }}"
+            },
+            {
+              "name": "Title",
+              "value": "={{ $json[\"Job Title\"] }}"
+            },
+            {
+              "name": "Company Name",
+              "value": "={{ $json[\"Company Name\"] }}"
+            },
+            {
+              "name": "campaign",
+              "value": "a8b32b90-d591-406e-83f4-1233dd76b02f"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5104,
+        432
+      ],
+      "id": "eefca935-657c-4191-bea8-5cdf198e1383",
+      "name": "Instantly Campaign"
+    },
+    {
+      "parameters": {
+        "maxItems": 5
+      },
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        944,
+        448
+      ],
+      "id": "9296bf5a-87cd-49fa-b01c-2d352c7aab1f",
+      "name": "Limit"
+    },
+    {
+      "parameters": {
+        "maxItems": 5
+      },
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        2064,
+        448
+      ],
+      "id": "f78335b4-be4d-4cda-b6a5-4268c2ccd93b",
+      "name": "Limit1"
+    },
+    {
+      "parameters": {
+        "batchSize": 10,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        2736,
+        448
+      ],
+      "id": "97a48841-0234-4ca6-b719-1afd2b03db3a",
+      "name": "Loop Over Items"
+    }
+  ],
+  "connections": {
+    "Form Trigger": {
+      "main": [
+        [
+          {
+            "node": "Scrapping from LinkdIn",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Indeed Job Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scrapping from LinkdIn": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Data": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Organization Enrichment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search in Tavily": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Organization Enrichment": {
+      "main": [
+        [
+          {
+            "node": "Find People",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find People": {
+      "main": [
+        [
+          {
+            "node": "Limit1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If1": {
+      "main": [
+        [
+          {
+            "node": "Creating a Database of Leads",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Email verification": {
+      "main": [
+        [
+          {
+            "node": "Verification Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "People Enrich": {
+      "main": [
+        [
+          {
+            "node": "Data Cleaning",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Data for Bulk Enrichment": {
+      "main": [
+        [
+          {
+            "node": "Extract Required Info",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Required Info": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Data Cleaning": {
+      "main": [
+        [
+          {
+            "node": "Email Verification Data",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Remove Duplicates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Verification Data": {
+      "main": [
+        [
+          {
+            "node": "Email verification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Indeed Job Search": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Lead Scoring": {
+      "main": [
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verification Results": {
+      "main": [
+        [
+          {
+            "node": "Lead Scoring",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Creating a Database of Leads": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Limit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remove Duplicates": {
+      "main": [
+        [
+          {
+            "node": "Creating a Database of Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limit": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limit1": {
+      "main": [
+        [
+          {
+            "node": "Prepare Data for Bulk Enrichment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [],
+        [
+          {
+            "node": "People Enrich",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "pinData": {},
+  "triggerCount": 0,
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
